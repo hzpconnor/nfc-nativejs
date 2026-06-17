@@ -4,13 +4,6 @@ let nfcCallback;
 let lastUid;
 let readerModeEnabled;
 
-export function readNfcUid(callback) {
-	if (uni.getSystemInfoSync().platform == 'android') {
-		nfcCallback = callback;
-		lastUid = null;
-	}
-}
-
 export function initNFC() {
 	if (uni.getSystemInfoSync().platform == 'android') {
 		init();
@@ -30,11 +23,6 @@ export function startAutoRead(callback) {
 		nfcCallback = callback;
 		lastUid = null;
 	}
-}
-
-export function stopAutoRead() {
-	nfcCallback = null;
-	lastUid = null;
 }
 
 function init() {
