@@ -1,10 +1,13 @@
 let NfcAdapter;
 let nfc;
 let nfcCallback;
+let autoReadTimer;
+let lastUid;
 
 export function readNfcUid(callback) {
 	if (uni.getSystemInfoSync().platform == 'android') {
 		nfcCallback = callback;
+		lastUid = null;
 		readUid();
 	}
 }
@@ -16,10 +19,30 @@ export function initNFC() {
 }
 
 export function closeNFC() {
-	nfcCallback = null;
+	stopAutoRead();
 	if (uni.getSystemInfoSync().platform == 'android') {
 		close();
 	}
+}
+
+export function startAutoRead(callback) {
+	if (uni.getSystemInfoSync().platform == 'android') {
+		nfcCallback = callback;
+		lastUid = null;
+		readUid(true);
+		autoReadTimer = setInterval(function () {
+			readUid(true);
+		}, 500);
+	}
+}
+
+export function stopAutoRead() {
+	if (autoReadTimer) {
+		clearInterval(autoReadTimer);
+		autoReadTimer = null;
+	}
+	nfcCallback = null;
+	lastUid = null;
 }
 
 function init() {
@@ -55,10 +78,10 @@ function init() {
 	}
 }
 
-function readUid() {
+function readUid(silent) {
 	try {
 		if (!NfcAdapter) {
-			if (nfcCallback) {
+			if (nfcCallback && !silent) {
 				nfcCallback({ successFlag: false, text: "NFC未初始化" });
 			}
 			return;
@@ -72,22 +95,23 @@ function readUid() {
 			if (tag) {
 				let uid = plus.android.invoke(tag, "getId");
 				let uidHex = byteArrayToHexString(uid);
-				if (nfcCallback) {
+				if (uidHex !== lastUid && nfcCallback) {
+					lastUid = uidHex;
 					nfcCallback({ successFlag: true, text: uidHex });
 				}
-			} else {
+			} else if (!silent) {
 				if (nfcCallback) {
 					nfcCallback({ successFlag: false, text: "未检测到卡片" });
 				}
 			}
-		} else {
+		} else if (!silent) {
 			if (nfcCallback) {
 				nfcCallback({ successFlag: false, text: "请将卡片贴近手机后再点击" });
 			}
 		}
 	} catch (e) {
 		console.error("readUid error: " + e);
-		if (nfcCallback) {
+		if (nfcCallback && !silent) {
 			nfcCallback({ successFlag: false, text: "读取UID失败" });
 		}
 	}
