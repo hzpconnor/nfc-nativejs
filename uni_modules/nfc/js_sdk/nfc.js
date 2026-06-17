@@ -39,7 +39,7 @@ function init() {
 			return;
 		}
 		try {
-			let flags = 1 | 2 | 4 | 8 | 0x80 | 0x100;
+			let flags = 1 | 2 | 4 | 8 | 0x80;
 			let readerCallback = plus.android.implements('android.nfc.NfcAdapter$ReaderCallback', {
 				onTagDiscovered: function(tag) {
 					if (!nfcCallback) return;
