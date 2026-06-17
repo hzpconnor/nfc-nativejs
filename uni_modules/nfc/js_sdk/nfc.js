@@ -1,7 +1,6 @@
 let NfcAdapter;
 let nfc;
 let nfcCallback;
-let autoReadTimer;
 let lastUid;
 
 export function readNfcUid(callback) {
@@ -19,7 +18,8 @@ export function initNFC() {
 }
 
 export function closeNFC() {
-	stopAutoRead();
+	nfcCallback = null;
+	lastUid = null;
 	if (uni.getSystemInfoSync().platform == 'android') {
 		close();
 	}
@@ -29,18 +29,10 @@ export function startAutoRead(callback) {
 	if (uni.getSystemInfoSync().platform == 'android') {
 		nfcCallback = callback;
 		lastUid = null;
-		readUid(true);
-		autoReadTimer = setInterval(function () {
-			readUid(true);
-		}, 500);
 	}
 }
 
 export function stopAutoRead() {
-	if (autoReadTimer) {
-		clearInterval(autoReadTimer);
-		autoReadTimer = null;
-	}
 	nfcCallback = null;
 	lastUid = null;
 }
@@ -67,6 +59,14 @@ function init() {
 		let ndef = new IntentFilter("android.nfc.action.TECH_DISCOVERED");
 		let tag = new IntentFilter('android.nfc.action.TAG_DISCOVERED');
 		ndef.addDataType("*/*");
+		let originOnNewIntent = main.onNewIntent;
+		main.onNewIntent = function(intent) {
+			if (originOnNewIntent) {
+				originOnNewIntent.call(main, intent);
+			}
+			main.setIntent(intent);
+			readUidFromIntent(intent, true);
+		};
 		let intentFiltersArray = [ndef, tag];
 		let techListsArray = [
 			["android.nfc.tech.MifareClassic"],
@@ -78,16 +78,9 @@ function init() {
 	}
 }
 
-function readUid(silent) {
+function readUidFromIntent(intent, silent) {
 	try {
-		if (!NfcAdapter) {
-			if (nfcCallback && !silent) {
-				nfcCallback({ successFlag: false, text: "NFC未初始化" });
-			}
-			return;
-		}
-		let main = plus.android.runtimeMainActivity();
-		let intent = main.getIntent();
+		if (!NfcAdapter || !nfcCallback) return;
 		let action = intent.getAction();
 		if ("android.nfc.action.TECH_DISCOVERED" == action ||
 			"android.nfc.action.TAG_DISCOVERED" == action) {
@@ -95,23 +88,38 @@ function readUid(silent) {
 			if (tag) {
 				let uid = plus.android.invoke(tag, "getId");
 				let uidHex = byteArrayToHexString(uid);
-				if (uidHex !== lastUid && nfcCallback) {
+				if (uidHex !== lastUid) {
 					lastUid = uidHex;
 					nfcCallback({ successFlag: true, text: uidHex });
 				}
 			} else if (!silent) {
-				if (nfcCallback) {
-					nfcCallback({ successFlag: false, text: "未检测到卡片" });
-				}
+				nfcCallback({ successFlag: false, text: "未检测到卡片" });
 			}
 		} else if (!silent) {
-			if (nfcCallback) {
-				nfcCallback({ successFlag: false, text: "请将卡片贴近手机后再点击" });
-			}
+			nfcCallback({ successFlag: false, text: "请将卡片贴近手机后重试" });
 		}
 	} catch (e) {
+		console.error("readUidFromIntent error: " + e);
+		if (!silent && nfcCallback) {
+			nfcCallback({ successFlag: false, text: "读取UID失败" });
+		}
+	}
+}
+
+function readUid() {
+	try {
+		if (!NfcAdapter) {
+			if (nfcCallback) {
+				nfcCallback({ successFlag: false, text: "NFC未初始化" });
+			}
+			return;
+		}
+		let main = plus.android.runtimeMainActivity();
+		let intent = main.getIntent();
+		readUidFromIntent(intent, false);
+	} catch (e) {
 		console.error("readUid error: " + e);
-		if (nfcCallback && !silent) {
+		if (nfcCallback) {
 			nfcCallback({ successFlag: false, text: "读取UID失败" });
 		}
 	}
