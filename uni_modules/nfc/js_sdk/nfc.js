@@ -2,13 +2,12 @@ let NfcAdapter;
 let nfc;
 let nfcCallback;
 let lastUid;
-let autoReadTimer;
+let readerModeEnabled;
 
 export function readNfcUid(callback) {
 	if (uni.getSystemInfoSync().platform == 'android') {
 		nfcCallback = callback;
 		lastUid = null;
-		readUid();
 	}
 }
 
@@ -19,7 +18,8 @@ export function initNFC() {
 }
 
 export function closeNFC() {
-	stopAutoRead();
+	nfcCallback = null;
+	lastUid = null;
 	if (uni.getSystemInfoSync().platform == 'android') {
 		close();
 	}
@@ -29,18 +29,10 @@ export function startAutoRead(callback) {
 	if (uni.getSystemInfoSync().platform == 'android') {
 		nfcCallback = callback;
 		lastUid = null;
-		readUid(true);
-		autoReadTimer = setInterval(function () {
-			readUid(true);
-		}, 500);
 	}
 }
 
 export function stopAutoRead() {
-	if (autoReadTimer) {
-		clearInterval(autoReadTimer);
-		autoReadTimer = null;
-	}
 	nfcCallback = null;
 	lastUid = null;
 }
@@ -48,9 +40,6 @@ export function stopAutoRead() {
 function init() {
 	try {
 		let main = plus.android.runtimeMainActivity();
-		let Intent = plus.android.importClass('android.content.Intent');
-		let PendingIntent = plus.android.importClass('android.app.PendingIntent');
-		let IntentFilter = plus.android.importClass('android.content.IntentFilter');
 		NfcAdapter = plus.android.importClass('android.nfc.NfcAdapter');
 		nfc = NfcAdapter.getDefaultAdapter(main);
 		if (nfc == null) {
@@ -61,76 +50,42 @@ function init() {
 			uni.showToast({ title: '请在系统设置中先启用NFC功能！', icon: 'none' });
 			return;
 		}
-		var originOnNewIntent = main.onNewIntent;
-		main.onNewIntent = function(intent) {
-			if (originOnNewIntent) {
-				originOnNewIntent.call(main, intent);
-			}
-			main.setIntent(intent);
-			readUidFromIntent(intent, true);
-		};
-		let intent = new Intent(main, main.getClass());
-		intent.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
-		let pendingIntent = PendingIntent.getActivity(main, 0, intent, 0);
-		let tag = new IntentFilter('android.nfc.action.TAG_DISCOVERED');
-		let intentFiltersArray = [tag];
-		nfc.enableForegroundDispatch(main, pendingIntent, intentFiltersArray, null);
+		try {
+			let flags = 1 | 2 | 4 | 8 | 0x80 | 0x100;
+			let readerCallback = plus.android.implements('android.nfc.NfcAdapter$ReaderCallback', {
+				onTagDiscovered: function(tag) {
+					if (!nfcCallback) return;
+					try {
+						let uid = plus.android.invoke(tag, "getId");
+						let uidHex = byteArrayToHexString(uid);
+						if (uidHex !== lastUid) {
+							lastUid = uidHex;
+							nfcCallback({ successFlag: true, text: uidHex });
+						}
+					} catch (er) {
+						console.error("onTagDiscovered error: " + er);
+					}
+				}
+			});
+			nfc.enableReaderMode(main, readerCallback, flags, null);
+			readerModeEnabled = true;
+		} catch (e2) {
+			console.error("enableReaderMode failed", e2);
+		}
 	} catch (e) {
 		console.error(e);
 	}
 }
 
-function readUidFromIntent(intent, silent) {
-	try {
-		if (!NfcAdapter || !nfcCallback) return;
-		let action = intent.getAction();
-		if ("android.nfc.action.TECH_DISCOVERED" == action ||
-			"android.nfc.action.TAG_DISCOVERED" == action) {
-			let tag = intent.getParcelableExtra(NfcAdapter.EXTRA_TAG);
-			if (tag) {
-				let uid = plus.android.invoke(tag, "getId");
-				let uidHex = byteArrayToHexString(uid);
-				if (uidHex !== lastUid) {
-					lastUid = uidHex;
-					nfcCallback({ successFlag: true, text: uidHex });
-				}
-			} else if (!silent) {
-				nfcCallback({ successFlag: false, text: "未检测到卡片" });
-			}
-		} else if (!silent) {
-			nfcCallback({ successFlag: false, text: "请将卡片贴近手机后重试" });
-		}
-	} catch (e) {
-		console.error("readUidFromIntent error: " + e);
-		if (!silent && nfcCallback) {
-			nfcCallback({ successFlag: false, text: "读取UID失败" });
-		}
-	}
-}
-
-function readUid(silent) {
-	try {
-		if (!NfcAdapter) {
-			if (!silent && nfcCallback) {
-				nfcCallback({ successFlag: false, text: "NFC未初始化" });
-			}
-			return;
-		}
-		let main = plus.android.runtimeMainActivity();
-		let intent = main.getIntent();
-		readUidFromIntent(intent, silent);
-	} catch (e) {
-		console.error("readUid error: " + e);
-		if (!silent && nfcCallback) {
-			nfcCallback({ successFlag: false, text: "读取UID失败" });
-		}
-	}
-}
-
 function close() {
-	if (nfc) {
+	if (nfc && readerModeEnabled) {
 		let main = plus.android.runtimeMainActivity();
-		nfc.disableForegroundDispatch(main);
+		try {
+			nfc.disableReaderMode(main);
+		} catch (e) {
+			console.error(e);
+		}
+		readerModeEnabled = false;
 	}
 }
 

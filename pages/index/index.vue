@@ -15,7 +15,7 @@
 </template>
 
 <script>
-	import { initNFC, closeNFC, startAutoRead, stopAutoRead, readNfcUid } from '@/uni_modules/nfc/js_sdk/nfc.js';
+	import { initNFC, closeNFC, startAutoRead, readNfcUid } from '@/uni_modules/nfc/js_sdk/nfc.js';
 	export default {
 		data() {
 			return {
