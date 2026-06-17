@@ -2,6 +2,7 @@ let NfcAdapter;
 let nfc;
 let nfcCallback;
 let lastUid;
+let autoReadTimer;
 
 export function readNfcUid(callback) {
 	if (uni.getSystemInfoSync().platform == 'android') {
@@ -18,8 +19,7 @@ export function initNFC() {
 }
 
 export function closeNFC() {
-	nfcCallback = null;
-	lastUid = null;
+	stopAutoRead();
 	if (uni.getSystemInfoSync().platform == 'android') {
 		close();
 	}
@@ -29,10 +29,18 @@ export function startAutoRead(callback) {
 	if (uni.getSystemInfoSync().platform == 'android') {
 		nfcCallback = callback;
 		lastUid = null;
+		readUid(true);
+		autoReadTimer = setInterval(function () {
+			readUid(true);
+		}, 500);
 	}
 }
 
 export function stopAutoRead() {
+	if (autoReadTimer) {
+		clearInterval(autoReadTimer);
+		autoReadTimer = null;
+	}
 	nfcCallback = null;
 	lastUid = null;
 }
@@ -53,13 +61,7 @@ function init() {
 			uni.showToast({ title: '请在系统设置中先启用NFC功能！', icon: 'none' });
 			return;
 		}
-		let intent = new Intent(main, main.getClass());
-		intent.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
-		let pendingIntent = PendingIntent.getActivity(main, 0, intent, 0);
-		let ndef = new IntentFilter("android.nfc.action.TECH_DISCOVERED");
-		let tag = new IntentFilter('android.nfc.action.TAG_DISCOVERED');
-		ndef.addDataType("*/*");
-		let originOnNewIntent = main.onNewIntent;
+		var originOnNewIntent = main.onNewIntent;
 		main.onNewIntent = function(intent) {
 			if (originOnNewIntent) {
 				originOnNewIntent.call(main, intent);
@@ -67,12 +69,12 @@ function init() {
 			main.setIntent(intent);
 			readUidFromIntent(intent, true);
 		};
-		let intentFiltersArray = [ndef, tag];
-		let techListsArray = [
-			["android.nfc.tech.MifareClassic"],
-			["android.nfc.tech.MifareUltralight"]
-		];
-		nfc.enableForegroundDispatch(main, pendingIntent, intentFiltersArray, techListsArray);
+		let intent = new Intent(main, main.getClass());
+		intent.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
+		let pendingIntent = PendingIntent.getActivity(main, 0, intent, 0);
+		let tag = new IntentFilter('android.nfc.action.TAG_DISCOVERED');
+		let intentFiltersArray = [tag];
+		nfc.enableForegroundDispatch(main, pendingIntent, intentFiltersArray, null);
 	} catch (e) {
 		console.error(e);
 	}
@@ -106,20 +108,20 @@ function readUidFromIntent(intent, silent) {
 	}
 }
 
-function readUid() {
+function readUid(silent) {
 	try {
 		if (!NfcAdapter) {
-			if (nfcCallback) {
+			if (!silent && nfcCallback) {
 				nfcCallback({ successFlag: false, text: "NFC未初始化" });
 			}
 			return;
 		}
 		let main = plus.android.runtimeMainActivity();
 		let intent = main.getIntent();
-		readUidFromIntent(intent, false);
+		readUidFromIntent(intent, silent);
 	} catch (e) {
 		console.error("readUid error: " + e);
-		if (nfcCallback) {
+		if (!silent && nfcCallback) {
 			nfcCallback({ successFlag: false, text: "读取UID失败" });
 		}
 	}
