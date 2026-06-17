@@ -1,24 +1,53 @@
 <template>
-	<view class="content">
-		<image class="logo" src="/static/logo.png"></image>
-		<view class="text-area">
-			<text class="title">{{title}}</text>
+	<view style="padding: 0 24rpx;">
+		<view style="text-align: center; padding: 40rpx 0;">
+			<text style="font-size: 32rpx; color: #333;">NFC卡片UID检测</text>
 		</view>
+		<view style="padding: 6rpx 24rpx;">
+			<textarea v-model="uidValue" placeholder="卡片UID"></textarea>
+		</view>
+		<view style="height: 24rpx;"></view>
+		<button @tap="readUidTap">读取UID</button>
 	</view>
 </template>
 
 <script>
+	import { initNFC, closeNFC, readNfcUid } from '@/uni_modules/nfc/js_sdk/nfc.js';
 	export default {
 		data() {
 			return {
-				title: 'Hello'
+				uidValue: ""
 			}
 		},
-		onLoad() {
-
+		onShow() {
+			initNFC();
+		},
+		onHide() {
+			closeNFC();
 		},
 		methods: {
-
+			readUidTap() {
+				uni.showLoading({
+					title: "读取UID中，请勿移开卡片",
+					mask: true
+				});
+				let that = this;
+				readNfcUid((res) => {
+					uni.hideLoading();
+					if (res.successFlag) {
+						that.uidValue = res.text;
+						uni.showToast({
+							title: "UID读取成功",
+							icon: 'none'
+						});
+					} else {
+						uni.showToast({
+							title: res.text,
+							icon: 'none'
+						});
+					}
+				});
+			}
 		}
 	}
 </script>
